@@ -102,7 +102,7 @@ UPDATE users
 SET role = 'admin'
 WHERE email = 'the-account-email@example.com';
 ```
-
+This command must be executed against the running LinkForge PostgreSQL database, not in the PowerShell terminal.
 Sign out and sign back in to receive a JWT containing the updated role.
 
 ## Important notes
