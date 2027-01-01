@@ -2,6 +2,7 @@ const pool = require("../config/db");
 
 const FEED_URL = "https://phishunt.io/feed.json";
 const CACHE_DURATION = 15 * 60 * 1000;
+const logger = require("../config/logger");
 
 let cachedDomains = null;
 let lastFetchedAt = 0;
@@ -101,14 +102,14 @@ const refreshPhishingFeed = async () => {
 
       return { available: true, stale: false };
     } catch (error) {
-      console.error("Phishunt Feed Refresh Error:", error.message);
+      logger.error("Phishunt Feed Refresh Error:", error.message);
 
       // Try loading previously saved data
       if (!cachedDomains) {
         try {
           await loadDatabaseCache();
         } catch (dbError) {
-          console.error("Database Cache Error:", dbError.message);
+          logger.error("Database Cache Error:", dbError.message);
         }
       }
 
@@ -166,7 +167,7 @@ const checkUrlSafety = async (url) => {
       threats: [],
     };
   } catch (error) {
-    console.error("URL Safety Check Error:", error.message);
+    logger.error("URL Safety Check Error:", error.message);
 
     return {
       status: "unavailable",

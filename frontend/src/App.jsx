@@ -17,6 +17,7 @@ import {
   Copy,
   ExternalLink,
   FileWarning,
+  Globe,
   Link2,
   LogOut,
   Plus,
@@ -205,6 +206,7 @@ function Shell({ session, logout }) {
   const items = [
     { to: "/dashboard", label: "Overview", icon: Activity },
     { to: "/links", label: "My links", icon: Link2 },
+    { to: "/public-links", label: "Public Links", icon: Globe },
     { to: "/analytics", label: "Analytics", icon: BarChart3 },
     ...(admin ? [{ to: "/admin", label: "Administration", icon: Shield }] : []),
   ];
@@ -272,6 +274,10 @@ function Shell({ session, logout }) {
               element={<Dashboard session={session} />}
             />
             <Route path="/links" element={<LinksPage session={session} />} />
+            <Route
+              path="/public-links"
+              element={<PublicLinksPage session={session} />}
+            />
             <Route
               path="/analytics"
               element={<Analytics session={session} />}
@@ -418,25 +424,72 @@ function Empty({ title, text, action }) {
     </div>
   );
 }
+
+function filterAndSortUrls(urls, query, sort) {
+  const filtered = urls.filter((url) =>
+    `${url.shortCode || ""} ${url.originalUrl || ""}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+
+  return [...filtered].sort((a, b) => {
+    const dateA = new Date(a.createdAt || 0).getTime();
+    const dateB = new Date(b.createdAt || 0).getTime();
+
+    return sort === "oldest" ? dateA - dateB : dateB - dateA;
+  });
+}
+
+function LinkSectionControls({ query, setQuery, sort, setSort, count }) {
+  return (
+    <div className="toolbar">
+      <div className="searchbox">
+        <Search size={16} />
+        <input
+          placeholder="Search short code or destination..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+
+      <select
+        className="sort-select"
+        value={sort}
+        onChange={(e) => setSort(e.target.value)}
+      >
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+      </select>
+
+      <span className="count">{count} links</span>
+    </div>
+  );
+}
+
 function LinksPage({ session }) {
-  const [urls, setUrls] = useState([]),
-    [q, setQ] = useState(""),
-    [show, setShow] = useState(false),
-    [error, setError] = useState("");
+  const [urls, setUrls] = useState([]);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [expanded, setExpanded] = useState(false);
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+
   async function load() {
     try {
-      const x = await request("/api/urls", { token: session.token });
-      setUrls(x.data || []);
+      setError("");
+      const result = await request("/api/urls", { token: session.token });
+      setUrls(result.data || []);
     } catch (e) {
       setError(e.message);
     }
   }
+
   useEffect(() => {
     load();
   }, []);
-  const filtered = urls.filter((u) =>
-    (u.originalUrl + " " + u.shortCode).toLowerCase().includes(q.toLowerCase()),
-  );
+
+  const filteredUrls = filterAndSortUrls(urls, query, sort);
+
   return (
     <>
       <PageTitle
@@ -449,32 +502,60 @@ function LinksPage({ session }) {
           </button>
         }
       />
+
       {error && <div className="alert error">{error}</div>}
+
       <section className="panel">
-        <div className="toolbar">
-          <div className="searchbox">
-            <Search size={16} />
-            <input
-              placeholder="Search links or destinations…"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
+        <div className="panel-head">
+          <div>
+            <h2>My Links</h2>
+            <p className="subtle">Links created and managed by you.</p>
           </div>
-          <span className="count">{filtered.length} links</span>
+          <span className="count">{urls.length} links</span>
         </div>
-        {filtered.length ? (
-          <UrlTable urls={filtered} session={session} onChange={load} />
+
+        <LinkSectionControls
+          query={query}
+          setQuery={setQuery}
+          sort={sort}
+          setSort={setSort}
+          count={filteredUrls.length}
+        />
+
+        {filteredUrls.length ? (
+          <>
+            <UrlTable
+              urls={expanded ? filteredUrls : filteredUrls.slice(0, 5)}
+              session={session}
+              onChange={load}
+            />
+            {filteredUrls.length > 5 && (
+              <button
+                className="btn secondary"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded
+                  ? "Show less"
+                  : `Show all ${filteredUrls.length} links`}
+                <ChevronDown
+                  size={15}
+                  style={{ transform: expanded ? "rotate(180deg)" : "none" }}
+                />
+              </button>
+            )}
+          </>
         ) : (
           <Empty
-            title="Nothing here yet"
+            title="No links found"
             text={
-              q
+              query
                 ? "No links match your search."
                 : "Your created links will appear here."
             }
           />
         )}
       </section>
+
       {show && (
         <CreateModal
           session={session}
@@ -488,7 +569,124 @@ function LinksPage({ session }) {
     </>
   );
 }
-function UrlTable({ urls, session, onChange }) {
+
+function PublicLinksPage({ session }) {
+  const isAdmin = session.user.role === "admin";
+  const [urls, setUrls] = useState([]);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+
+  async function load() {
+    try {
+      setError("");
+      if (isAdmin) {
+        const result = await request("/api/admin/urls", {
+          token: session.token,
+        });
+        setUrls(
+          (result.data || []).filter(
+            (url) => url.isPublic && url.status === "Active",
+          ),
+        );
+      } else {
+        const result = await request("/api/urls/public", {
+          token: session.token,
+        });
+        setUrls(result.data || []);
+      }
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, [session.token, isAdmin]);
+
+  const filteredUrls = filterAndSortUrls(urls, query, sort);
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="DISCOVER"
+        title="Public Links"
+        description={
+          isAdmin
+            ? "Browse all active public links shared across LinkForge."
+            : "Explore public links created by other LinkForge users."
+        }
+      />
+      {error && <div className="alert error">{error}</div>}
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Public Links</h2>
+            <p className="subtle">
+              {isAdmin
+                ? "All active public links across the platform."
+                : "Links shared publicly by other users."}
+            </p>
+          </div>
+          <span className="count">{urls.length} links</span>
+        </div>
+
+        <LinkSectionControls
+          query={query}
+          setQuery={setQuery}
+          sort={sort}
+          setSort={setSort}
+          count={filteredUrls.length}
+        />
+
+        {filteredUrls.length ? (
+          <>
+            <UrlTable
+              urls={expanded ? filteredUrls : filteredUrls.slice(0, 5)}
+              session={session}
+              onChange={load}
+              editable={false}
+              showCreator={true}
+            />
+            {filteredUrls.length > 5 && (
+              <button
+                className="btn secondary"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded
+                  ? "Show less"
+                  : `Show all ${filteredUrls.length} links`}
+                <ChevronDown
+                  size={15}
+                  style={{ transform: expanded ? "rotate(180deg)" : "none" }}
+                />
+              </button>
+            )}
+          </>
+        ) : (
+          <Empty
+            title="No public links found"
+            text={
+              query
+                ? "No public links match your search."
+                : "Public links shared by users will appear here."
+            }
+          />
+        )}
+      </section>
+    </>
+  );
+}
+
+function UrlTable({
+  urls,
+  session,
+  onChange,
+  editable = true,
+  showCreator = false,
+}) {
   const [notice, setNotice] = useState("");
   async function del(id) {
     if (!confirm("Delete this link? Its click history will also be removed."))
@@ -539,8 +737,10 @@ function UrlTable({ urls, session, onChange }) {
             <tr>
               <th>SHORT LINK</th>
               <th>DESTINATION</th>
+              {showCreator && <th>CREATED BY</th>}
               <th>CREATED</th>
               <th>EXPIRES</th>
+              <th>VISIBILITY</th>
               <th></th>
             </tr>
           </thead>
@@ -550,7 +750,9 @@ function UrlTable({ urls, session, onChange }) {
                 <td>
                   <a
                     className="short-link"
-                    href={u.shortUrl}
+                    href={
+                      u.shortUrl || `${window.location.origin}/${u.shortCode}`
+                    }
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -561,6 +763,7 @@ function UrlTable({ urls, session, onChange }) {
                 <td className="destination" title={u.originalUrl}>
                   {u.originalUrl}
                 </td>
+                {showCreator && <td>{u.createdBy || "Unknown"}</td>}
                 <td>
                   {u.createdAt
                     ? new Date(u.createdAt).toLocaleDateString()
@@ -570,6 +773,11 @@ function UrlTable({ urls, session, onChange }) {
                   {u.expiresAt
                     ? new Date(u.expiresAt).toLocaleDateString()
                     : "Never"}
+                </td>
+                <td>
+                  <span className={`pill ${u.isPublic ? "reviewed" : ""}`}>
+                    {u.isPublic ? "Public" : "Private"}
+                  </span>
                 </td>
                 <td>
                   <div className="row-actions">
@@ -591,36 +799,44 @@ function UrlTable({ urls, session, onChange }) {
                       title="Copy short link"
                       className="icon-btn"
                       onClick={() => {
-                        navigator.clipboard.writeText(u.shortUrl);
+                        navigator.clipboard.writeText(
+                          u.shortUrl ||
+                            `${window.location.origin}/${u.shortCode}`,
+                        );
                         setNotice("Short link copied.");
                       }}
                     >
                       <Copy size={15} />
                     </button>
 
-                    <button
-                      title="Download QR code"
-                      className="icon-btn"
-                      onClick={() => qr(u)}
-                    >
-                      <span className="qr-glyph">QR</span>
-                    </button>
+                    {editable && (
+                      <button
+                        title="Download QR code"
+                        className="icon-btn"
+                        onClick={() => qr(u)}
+                      >
+                        <span className="qr-glyph">QR</span>
+                      </button>
+                    )}
+                    {editable && (
+                      <>
+                        <button
+                          title="Edit destination"
+                          className="icon-btn"
+                          onClick={() => edit(u)}
+                        >
+                          <Settings size={15} />
+                        </button>
 
-                    <button
-                      title="Edit destination"
-                      className="icon-btn"
-                      onClick={() => edit(u)}
-                    >
-                      <Settings size={15} />
-                    </button>
-
-                    <button
-                      title="Delete link"
-                      className="icon-btn danger"
-                      onClick={() => del(u.id)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                        <button
+                          title="Delete link"
+                          className="icon-btn danger"
+                          onClick={() => del(u.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -641,6 +857,7 @@ function CreateModal({ session, close, done }) {
       originalUrl: "",
       customAlias: "",
       expiresAt: "",
+      isPublic: true,
     }),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -654,6 +871,7 @@ function CreateModal({ session, close, done }) {
         token: session.token,
         body: {
           originalUrl: form.originalUrl,
+          isPublic: form.isPublic,
           ...(form.customAlias ? { customAlias: form.customAlias } : {}),
           ...(form.expiresAt
             ? { expiresAt: new Date(form.expiresAt).toISOString() }
@@ -695,6 +913,22 @@ function CreateModal({ session, close, done }) {
             value={form.expiresAt}
             onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
           />
+        </Field>
+        <Field label="Link visibility">
+          <select
+            value={String(form.isPublic)}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                isPublic: e.target.value === "true",
+              })
+            }
+          >
+            <option value="true">Public — visible to other users</option>
+            <option value="false">
+              Private — only visible to me and admins
+            </option>
+          </select>
         </Field>
         {error && <div className="alert error">{error}</div>}
         <div className="modal-actions">
@@ -807,6 +1041,9 @@ function Admin({ session }) {
   const [reports, setReports] = useState([]);
   const [error, setError] = useState("");
   const [busyReport, setBusyReport] = useState(null);
+  const [urlQuery, setUrlQuery] = useState("");
+  const [urlSort, setUrlSort] = useState("newest");
+  const [urlsExpanded, setUrlsExpanded] = useState(false);
 
   async function load() {
     try {
@@ -830,6 +1067,8 @@ function Admin({ session }) {
   useEffect(() => {
     load();
   }, []);
+
+  const filteredPlatformUrls = filterAndSortUrls(urls, urlQuery, urlSort);
 
   async function moderate(id, action) {
     const messages = {
@@ -884,6 +1123,111 @@ function Admin({ session }) {
           icon={Activity}
         />
       </div>
+
+      <section className="panel section-gap">
+        <div className="panel-head">
+          <div>
+            <h2>All Platform Links</h2>
+            <p className="subtle">
+              View every URL created by users across LinkForge.
+            </p>
+          </div>
+          <span className="count">{urls.length} links</span>
+        </div>
+
+        <LinkSectionControls
+          query={urlQuery}
+          setQuery={setUrlQuery}
+          sort={urlSort}
+          setSort={setUrlSort}
+          count={filteredPlatformUrls.length}
+        />
+
+        {filteredPlatformUrls.length ? (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>SHORT CODE</th>
+                    <th>DESTINATION</th>
+                    <th>CREATED BY</th>
+                    <th>CREATED</th>
+                    <th>VISIBILITY</th>
+                    <th>STATUS</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {(urlsExpanded
+                    ? filteredPlatformUrls
+                    : filteredPlatformUrls.slice(0, 5)
+                  ).map((u) => (
+                    <tr key={u.id}>
+                      <td>{u.shortCode}</td>
+                      <td className="destination" title={u.originalUrl}>
+                        {u.originalUrl}
+                      </td>
+                      <td>{u.createdBy || "Deleted user"}</td>
+                      <td>
+                        {u.createdAt
+                          ? new Date(u.createdAt).toLocaleDateString()
+                          : "—"}
+                      </td>
+                      <td>
+                        <span
+                          className={`pill ${u.isPublic ? "reviewed" : ""}`}
+                        >
+                          {u.isPublic ? "Public" : "Private"}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className={`pill ${
+                            u.status === "Blocked"
+                              ? "actioned"
+                              : u.status === "Expired"
+                                ? "dismissed"
+                                : "reviewed"
+                          }`}
+                        >
+                          {u.status || "Active"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredPlatformUrls.length > 5 && (
+              <button
+                className="btn secondary"
+                onClick={() => setUrlsExpanded(!urlsExpanded)}
+              >
+                {urlsExpanded
+                  ? "Show less"
+                  : `Show all ${filteredPlatformUrls.length} links`}
+                <ChevronDown
+                  size={15}
+                  style={{
+                    transform: urlsExpanded ? "rotate(180deg)" : "none",
+                  }}
+                />
+              </button>
+            )}
+          </>
+        ) : (
+          <Empty
+            title="No links found"
+            text={
+              urlQuery
+                ? "No platform links match your search."
+                : "Platform links will appear here."
+            }
+          />
+        )}
+      </section>
 
       {error && <div className="alert error">{error}</div>}
 

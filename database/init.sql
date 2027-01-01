@@ -14,8 +14,12 @@ CREATE TABLE IF NOT EXISTS urls (
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at TIMESTAMPTZ,
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  is_blocked BOOLEAN NOT NULL DEFAULT FALSE
+  is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  is_public BOOLEAN NOT NULL DEFAULT TRUE
 );
+
+ALTER TABLE urls
+  ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS clicks (
   id SERIAL PRIMARY KEY,
@@ -43,6 +47,7 @@ CREATE TABLE IF NOT EXISTS phishing_feed_cache (
 );
 
 CREATE INDEX IF NOT EXISTS idx_urls_user_created ON urls(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_urls_public_created ON urls(is_public, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_clicks_url_id ON clicks(url_id);
 CREATE INDEX IF NOT EXISTS idx_url_reports_status ON url_reports(status);
 CREATE INDEX IF NOT EXISTS idx_url_reports_url_id ON url_reports(url_id);

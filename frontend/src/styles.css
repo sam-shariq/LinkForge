@@ -802,3 +802,23 @@ tbody tr:last-child td {
     padding: 22px;
   }
 }
+
+.sort-select {
+  background-color: #111c2d;
+  color: #dbe5f5;
+  border: 1px solid #34445c;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+}
+
+.sort-select:focus {
+  border-color: #8ba8ff;
+}
+
+.sort-select option {
+  background-color: #172438;
+  color: #e5edfa;
+}

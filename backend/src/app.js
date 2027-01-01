@@ -6,6 +6,8 @@ const urlRoutes = require("./routes/urlRoutes");
 const previewRoutes = require("./routes/previewRoutes");
 const { redirectUrl } = require("./controllers/urlController");
 const { generalLimiter } = require("./middleware/rateLimitMiddleware");
+const logger = require("./config/logger");
+const errorHandler = require("./middleware/errorHandler");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -26,8 +28,6 @@ app.use("/api/admin", adminRoutes);
 app.get("/:shortCode", redirectUrl);
 
 app.use((_req, res) => res.status(404).json({ message: "Route not found" }));
-app.use((err, _req, res, _next) => {
-  console.error("Application Error:", err);
-  res.status(500).json({ message: "Internal server error" });
-});
+app.use(errorHandler);
+
 module.exports = app;
